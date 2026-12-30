@@ -1,81 +1,140 @@
 package meow.binary.o123456789;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.font.GlyphInfo;
+import meow.binary.o123456789.mixin.FontAccessor;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.gui.GlyphSource;
+import net.minecraft.client.gui.font.TextRenderable;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.network.chat.FontDescription;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
-import org.joml.Matrix4f;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import net.minecraft.util.ARGB;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public final class O123456789 {
     public static final String MOD_ID = "o123456789";
-    public static final ResourceLocation FONT = ResourceLocation.fromNamespaceAndPath(O123456789.MOD_ID, "3x5");
-    public static final ResourceLocation FONT_TINY = ResourceLocation.fromNamespaceAndPath(O123456789.MOD_ID, "3x5_tiny");
+    public static final Identifier FONT = Identifier.fromNamespaceAndPath(MOD_ID, "3x5");
+    public static final Identifier FONT_TINY = Identifier.fromNamespaceAndPath(MOD_ID, "3x5_tiny");
+    public static final FontDescription FONT_DESC = new FontDescription.Resource(FONT);
+    public static final FontDescription FONT_TINY_DESC = new FontDescription.Resource(FONT_TINY);
 
     public static void init() {
-        // Write common init code here.
     }
 
-    public static void renderSizeLabel(Matrix4f matrix, Font fontRenderer, float xPos, float yPos, Component text, float scaleFactor) {
-        RenderSystem.disableBlend();
-        float x = (xPos + 16.0F) / scaleFactor - fontRenderer.width(text);
-        float y = (yPos + 16.0F) / scaleFactor - 7;
-        MultiBufferSource.BufferSource buffer = Minecraft.getInstance().renderBuffers().bufferSource();
-        fontRenderer.drawInBatch(text, x, y, 16777215, true, matrix, buffer, Font.DisplayMode.NORMAL, 0, 15728880);
-        buffer.endBatch();
-        RenderSystem.enableBlend();
+    public static boolean isCustomFont(Style style) {
+        FontDescription font = style.getFont();
+        return FONT_DESC.equals(font) || FONT_TINY_DESC.equals(font);
     }
 
-    public static void renderSizeLabel(GuiGraphics guiGraphics, Font fontRenderer, float xPos, float yPos, Component text) {
-        float scaleFactor = Math.min(1.0F, 15F / (float)fontRenderer.width(text));
-        PoseStack stack = guiGraphics.pose();
-        stack.pushPose();
-        stack.translate(0.0F, 0.0F, 200.0F);
-        stack.scale(scaleFactor, scaleFactor, 1f);
-        renderSizeLabel(stack.last().pose(), fontRenderer, xPos, yPos, text, scaleFactor);
-        stack.popPose();
+    public static int darken(int color, float factor) {
+        return ARGB.scaleRGB(color, factor);
     }
 
-    public static int drawStringWrapper(GuiGraphics guiGraphics, Font font, Component text, int x, int y, int color) {
-        return guiGraphics.drawString(font, text, x, y, color);
+    public static Font.PreparedText prepareOutline(Font font, FormattedCharSequence text, float x, float y, int color, boolean dropShadow) {
+        return new OutlinePreparedText(font, text, x, y, color, dropShadow);
     }
 
-    public static void drawOutline(Font font, FormattedCharSequence text, float x, float y, int color, boolean dropShadow, Matrix4f matrix, MultiBufferSource buffer, Font.DisplayMode displayMode, int backgroundColor, int packedLightCoords, CallbackInfoReturnable<Integer> cir) {
+    private static final class Cursor {
+        float x;
+        float left = Float.MAX_VALUE;
+        float top = Float.MAX_VALUE;
+        float right = -Float.MAX_VALUE;
+        float bottom = -Float.MAX_VALUE;
+        final List<TextRenderable.Styled> glyphs = new ArrayList<>();
+    }
 
+    private static final class OutlinePreparedText implements Font.PreparedText {
+        private final Font font;
+        private final FormattedCharSequence text;
+        private final float x;
+        private final float y;
+        private final int color;
+        private final boolean dropShadow;
 
-        ResourceLocation[] rl = new ResourceLocation[1];
-        text.accept(((i, style, j) -> {
-            rl[0] = style.getFont();
-            return false;
-        }));
-        if (rl[0] == null || !(rl[0].equals(O123456789.FONT) || rl[0].equals(O123456789.FONT_TINY))) {
-            return;
+        private OutlinePreparedText(Font font, FormattedCharSequence text, float x, float y, int color, boolean dropShadow) {
+            this.font = font;
+            this.text = text;
+            this.x = x;
+            this.y = y;
+            this.color = color;
+            this.dropShadow = dropShadow;
         }
 
-        if (dropShadow) {
-            int alpha = (color >> 24) & 0xFF;
-            int red   = (color >> 16) & 0xFF;
-            int green = (color >> 8)  & 0xFF;
-            int blue  = color         & 0xFF;
+        private void collectGlyphs(Font font, FormattedCharSequence text, float offsetX, float offsetY,
+                                   int outlineColor, boolean outlinePass, Cursor cursor) {
+            cursor.x = offsetX;
+            text.accept((index, style, codePoint) -> {
+                FontDescription description = style.getFont();
+                GlyphSource source = ((FontAccessor) font).o123456789$getGlyphSource(description);
+                net.minecraft.client.gui.font.glyphs.BakedGlyph baked = codePoint == 0
+                        ? source.getRandomGlyph(RandomSource.create(), 0)
+                        : source.getGlyph(codePoint);
+                if (baked == null) {
+                    return true;
+                }
+                GlyphInfo info = baked.info();
+                boolean bold = style.isBold();
+                float boldOffset = bold ? info.getBoldOffset() : 0.0F;
+                float shadowOffset = info.getShadowOffset();
+                int baseColor = outlinePass ? outlineColor : color;
+                Integer customShadow = style.getShadowColor();
+                int glyphShadow = customShadow != null
+                        ? customShadow
+                        : (dropShadow ? darken(baseColor, 0.22f) : 0);
+                TextRenderable.Styled renderable = baked.createGlyph(
+                        cursor.x, offsetY, baseColor, glyphShadow, style, boldOffset, shadowOffset);
+                if (renderable != null) {
+                    cursor.glyphs.add(renderable);
+                    cursor.left = Math.min(cursor.left, renderable.left());
+                    cursor.top = Math.min(cursor.top, renderable.top());
+                    cursor.right = Math.max(cursor.right, renderable.right());
+                    cursor.bottom = Math.max(cursor.bottom, renderable.bottom());
+                }
+                cursor.x += info.getAdvance(bold);
+                return true;
+            });
+        }
 
-            float darkenFactor = 0.22f;
+        @Override
+        public void visit(Font.GlyphVisitor visitor) {
+            Cursor cursor = new Cursor();
+            int baseColor = color != 0 ? color : 0xFFFFFFFF;
+            int outlineColor = darken(baseColor, 0.22f);
 
-            red   = (int) (red   * darkenFactor) & 0xFF;
-            green = (int) (green * darkenFactor) & 0xFF;
-            blue  = (int) (blue  * darkenFactor) & 0xFF;
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    if (dx == 0 && dy == 0) {
+                        continue;
+                    }
+                    collectGlyphs(font, text, x + dx, y + dy * 0.03f, outlineColor, true, cursor);
+                }
+            }
+            collectGlyphs(font, text, x, y, color, false, cursor);
 
-            int shadowColor = (alpha << 24) | (red << 16) | (green << 8) | blue;
+            for (TextRenderable.Styled glyph : cursor.glyphs) {
+                visitor.acceptGlyph(glyph);
+            }
+        }
 
-            Matrix4f matrix4f = new Matrix4f(matrix);
-            matrix4f.translate(0,0,0.1f);
-            font.drawInBatch8xOutline(text, x, y, color, shadowColor, matrix4f, buffer, packedLightCoords);
-
-            cir.setReturnValue(font.width(text)+1);
+        @Override
+        public ScreenRectangle bounds() {
+            Cursor cursor = new Cursor();
+            collectGlyphs(font, text, x, y, color != 0 ? color : 0xFFFFFFFF, false, cursor);
+            if (cursor.left >= cursor.right || cursor.top >= cursor.bottom) {
+                return null;
+            }
+            int left = Mth.floor(cursor.left) - 1;
+            int top = Mth.floor(cursor.top) - 1;
+            return new ScreenRectangle(left, top,
+                    Mth.ceil(cursor.right) - left + 2,
+                    Mth.ceil(cursor.bottom) - top + 2);
         }
     }
 }

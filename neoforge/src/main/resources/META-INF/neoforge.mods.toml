@@ -16,14 +16,14 @@ logoFile = "title.png"
 [[dependencies.o123456789]]
 modId = "neoforge"
 type = "required"
-versionRange = "[21.1.113,)"
+versionRange = "[26.4.1,)"
 ordering = "NONE"
 side = "CLIENT"
 
 [[dependencies.o123456789]]
 modId = "minecraft"
 type = "required"
-versionRange = "[1.21.1]"
+versionRange = "[26.4.1]"
 ordering = "NONE"
 side = "CLIENT"
 
